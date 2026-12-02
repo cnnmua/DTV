@@ -3,7 +3,9 @@ import { HashRouter, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { dismissSplash } from "./lib/splash";
 import { AppRoutes } from "./routes";
+import { CmsPlayerOverlay } from "./components/shell/CmsPlayerOverlay";
 import { BilibiliAuthProvider } from "./state/BilibiliAuthProvider";
+import { CmsPlayerProvider } from "./state/CmsPlayerProvider";
 import { DouyuAuthProvider } from "./state/DouyuAuthProvider";
 import { FollowProvider } from "./state/FollowProvider";
 import { PlayerUiProvider } from "./state/PlayerUiProvider";
@@ -49,9 +51,12 @@ export function App() {
               <BilibiliAuthProvider>
                 <DouyuAuthProvider>
                   <PlayerUiProvider>
-                    <SubscriptionProvider>
-                      <RouteBoundary />
-                    </SubscriptionProvider>
+                    <CmsPlayerProvider>
+                      <SubscriptionProvider>
+                        <RouteBoundary />
+                      </SubscriptionProvider>
+                      <CmsPlayerOverlay />
+                    </CmsPlayerProvider>
                   </PlayerUiProvider>
                 </DouyuAuthProvider>
               </BilibiliAuthProvider>

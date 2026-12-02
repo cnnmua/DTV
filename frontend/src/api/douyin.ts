@@ -1,7 +1,7 @@
 import * as Douyin from "../../bindings/dtv/internal/services/douyinservice";
 
 import { stripFatalPrefix } from "@/lib/errors";
-import { createDanmakuSubscription } from "./douyu";
+import { createDanmakuSubscription } from "@/lib/danmakuSubscription";
 import {
   mapCategoryGroup,
   mapSearchHit,
@@ -88,7 +88,7 @@ export const douyinApi = {
     return createDanmakuSubscription(
       roomId,
       (id) => toPromise(Douyin.StartDanmaku(id)),
-      (id) => toPromise(Douyin.StopDanmaku(id)),
+      (handle) => toPromise(Douyin.StopDanmaku(handle)),
       onMessage,
     );
   },

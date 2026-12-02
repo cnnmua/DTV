@@ -2,8 +2,10 @@ import { Outlet, useLocation } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { useWindowMaximised } from "@/lib/window";
 import { usePlayerUi } from "@/state/PlayerUiProvider";
+import { CmsStack } from "./CmsStack";
 import { HomeStack } from "./HomeStack";
 import { Navbar } from "./Navbar";
+import { PlayerStack } from "./PlayerStack";
 import { Sidebar } from "./Sidebar";
 import { SubscribeStack } from "./SubscribeStack";
 import styles from "./AppShell.module.css";
@@ -22,7 +24,8 @@ export function AppShell() {
   const { isFullscreen } = usePlayerUi();
   const [maximised] = useWindowMaximised();
   const isPlayer = pathname.startsWith("/player");
-  const hideChrome = isFullscreen;
+  // 播放器退到后台时不要把整个应用外壳也藏掉
+  const hideChrome = isPlayer && isFullscreen;
 
   return (
     <div className={styles.appShell}>
@@ -43,6 +46,8 @@ export function AppShell() {
           {/* 平台首页 / 订阅页常驻，用 Activity 在其它路由隐藏，实现 keep-alive */}
           <HomeStack />
           <SubscribeStack />
+          <CmsStack />
+          <PlayerStack />
           <Outlet />
         </main>
       </div>

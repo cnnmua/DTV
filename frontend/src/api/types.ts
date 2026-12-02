@@ -174,3 +174,70 @@ export interface DouyuProfile {
   userName?: string;
   avatar?: string;
 }
+
+/* ---------------------------------------------------------------- CMS 点播 */
+
+/** CMS 站点配置（对应 Go 侧 services.CmsConfig） */
+export interface CmsConfig {
+  baseURL: string;
+}
+
+/** CMS 分区（type_pid=0 为一级，其余为子分区） */
+export interface CmsCategory {
+  id: string;
+  parentId: string;
+  name: string;
+}
+
+/** CMS 影视卡片/详情共用字段 */
+export interface CmsVod {
+  id: string;
+  name: string;
+  sub: string;
+  pic: string;
+  remarks: string;
+  year: string;
+  area: string;
+  actor: string;
+  director: string;
+  class: string;
+  typeId: string;
+  typeName: string;
+  score: string;
+  playFrom: string;
+  time: string;
+}
+
+/** CMS 一页列表 */
+export interface CmsVodPage {
+  items: CmsVod[];
+  page: number;
+  pageCount: number;
+  total: number;
+}
+
+/** CMS 单集 */
+export interface CmsEpisode {
+  name: string;
+  url: string;
+}
+
+/** CMS 播放线路 */
+export interface CmsPlaySource {
+  name: string;
+  episodes: CmsEpisode[];
+}
+
+/** CMS 影片详情 */
+export interface CmsVodDetail {
+  vod: CmsVod;
+  content: string;
+  playSources: CmsPlaySource[];
+}
+
+/** 点播播放器状态：一个影片的完整详情 + 当前选中的线路/集数下标 */
+export interface CmsPlayback {
+  detail: CmsVodDetail;
+  sourceIndex: number;
+  episodeIndex: number;
+}

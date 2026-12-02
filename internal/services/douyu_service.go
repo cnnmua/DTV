@@ -10,6 +10,7 @@ package services
 import (
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 
 	"dtv/internal/platforms/common"
@@ -170,18 +171,27 @@ func (s *DouyuService) GetStreamURL(roomID string, quality string, line string) 
 
 // StartDanmaku 开始监听某房间的弹幕（会先停掉上一个房间）。
 //
+// 返回本次 start 的 generation 句柄（字符串形式的 uint64）。前端必须在
+// start resolve 之后才发 stop，并把句柄原样传回；这样即使 IPC 并发，旧
+// stop 也只会命中旧 generation，不会误杀新房间。
+//
 // 弹幕通过事件推给前端：`danmaku-message`（全局）与 `danmaku-<roomId>`。
-func (s *DouyuService) StartDanmaku(roomID string) error {
-	if err := s.danmaku.Start(roomID); err != nil {
+func (s *DouyuService) StartDanmaku(roomID string) (string, error) {
+	token, err := s.danmaku.Start(roomID)
+	if err != nil {
 		log.Printf("[DouyuService] 启动弹幕失败 room=%s: %v", roomID, err)
-		return err
+		return "", err
 	}
-	return nil
+	return strconv.FormatUint(token, 10), nil
 }
 
-// StopDanmaku 停止弹幕监听（roomID 仅用于日志，实际永远停当前连接）。
-func (s *DouyuService) StopDanmaku(roomID string) error {
-	s.danmaku.Stop(roomID)
+// StopDanmaku 只停止 handle 对应的那次 start；句柄无效或不匹配都 no-op。
+func (s *DouyuService) StopDanmaku(handle string) error {
+	token, err := strconv.ParseUint(strings.TrimSpace(handle), 10, 64)
+	if err != nil || token == 0 {
+		return nil
+	}
+	s.danmaku.StopToken(token)
 	return nil
 }
 

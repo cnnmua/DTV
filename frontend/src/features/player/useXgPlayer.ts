@@ -5,7 +5,8 @@ import { loadRaw, saveRaw, STORAGE_KEYS } from "@/lib/storage";
 
 export interface PlayerSource {
   url: string;
-  format: "flv" | "hls";
+  /** flv/hls 是直播；mp4 是点播（CMS 影片），走浏览器原生播放。 */
+  format: "flv" | "hls" | "mp4";
   /**
    * 每次重新取流 +1。
    *
@@ -148,10 +149,11 @@ export function useXgPlayer(
         if (format === "flv") {
           const mod = await import("xgplayer-flv");
           plugin = mod.default;
-        } else {
+        } else if (format === "hls") {
           const mod = await import("xgplayer-hls.js");
           plugin = mod.default;
         }
+        // mp4 不需要插件：xgplayer 用浏览器原生 <video> 播放。
       } catch {
         // 插件缺失时退化为原生播放（HLS 在部分 WebView 里不支持，会走 error 分支）
       }

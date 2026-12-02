@@ -1,6 +1,6 @@
 import * as Bilibili from "../../bindings/dtv/internal/services/bilibiliservice";
 
-import { createDanmakuSubscription } from "./douyu";
+import { createDanmakuSubscription } from "@/lib/danmakuSubscription";
 import {
   mapCategoryGroup,
   mapSearchHit,
@@ -70,7 +70,7 @@ export const bilibiliApi = {
     return createDanmakuSubscription(
       roomId,
       (id) => toPromise(Bilibili.StartDanmaku(id)),
-      (id) => toPromise(Bilibili.StopDanmaku(id)),
+      (handle) => toPromise(Bilibili.StopDanmaku(handle)),
       onMessage,
     );
   },

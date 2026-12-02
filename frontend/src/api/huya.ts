@@ -1,6 +1,6 @@
 import * as Huya from "../../bindings/dtv/internal/services/huyaservice";
 
-import { createDanmakuSubscription } from "./douyu";
+import { createDanmakuSubscription } from "@/lib/danmakuSubscription";
 import {
   mapCategoryGroup,
   mapSearchHit,
@@ -65,7 +65,7 @@ export const huyaApi = {
     return createDanmakuSubscription(
       roomId,
       (id) => toPromise(Huya.StartDanmaku(id)),
-      (id) => toPromise(Huya.StopDanmaku(id)),
+      (handle) => toPromise(Huya.StopDanmaku(handle)),
       onMessage,
     );
   },

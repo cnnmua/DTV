@@ -80,24 +80,26 @@ func (m *DanmakuManager) RunningRoom() string {
 }
 
 // Start 开始监听某个房间（会先停掉全局上一个会话）。
-func (m *DanmakuManager) Start(roomID string) error {
+//
+// 返回本次会话的 generation 句柄；调用方必须用它停止，避免旧 stop 误杀新会话。
+func (m *DanmakuManager) Start(roomID string) (uint64, error) {
 	text := NormalizeRoomID(roomID)
 	if text == "" {
-		return fmt.Errorf("房间号为空")
+		return 0, fmt.Errorf("房间号为空")
 	}
 
 	s := &danmakuSession{
 		manager: m,
 		roomID:  text,
 	}
-	m.ctrl.Start(text, func(ctx context.Context) {
+	token := m.ctrl.Start(text, func(ctx context.Context) {
 		s.ctx = ctx
 		logf("[Bilibili Danmaku] 开始监听 room=%s", s.roomID)
 		common.RunDanmakuLoop(ctx, "Bilibili Danmaku "+text, stableConnection, maxBackoff, func(context.Context) error {
 			return s.connectOnce()
 		})
 	}, s.closeConn)
-	return nil
+	return token, nil
 }
 
 // Stop 停止指定房间（roomID 不为空时只停那个）。
@@ -107,6 +109,9 @@ func (m *DanmakuManager) Stop(roomID string) {
 	}
 	m.ctrl.Stop(roomID)
 }
+
+// StopToken 按 generation 句柄停止本次会话。
+func (m *DanmakuManager) StopToken(token uint64) bool { return m.ctrl.StopToken(token) }
 
 // StopAll 停止所有监听。
 func (m *DanmakuManager) StopAll() {

@@ -1,17 +1,19 @@
 import { Tabs } from "@heroui/react";
-import { Bookmark } from "lucide-react";
+import { Bookmark, Clapperboard } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PLATFORM_LABEL, PLATFORM_TAB_ORDER, type LivePlatform } from "@/api";
 import { cn } from "@/lib/cn";
 import styles from "./PlatformTabs.module.css";
 
-/** 导航项：四个平台 + "订阅"。"订阅"不是平台，但和平台同级切换。 */
-type TabId = LivePlatform | "subscribe";
+/** 导航项：四个平台 + "订阅" + "CMS"。后两者不是平台，但和平台同级切换。 */
+type TabId = LivePlatform | "subscribe" | "cms";
 
-const TABS: TabId[] = ["subscribe", ...PLATFORM_TAB_ORDER];
+/** CMS 放在订阅之后、斗鱼之前（用户要求"斗鱼左侧"）。 */
+const TABS: TabId[] = ["subscribe", "cms", ...PLATFORM_TAB_ORDER];
 
 const TAB_PATH: Record<TabId, string> = {
   subscribe: "/subscribe",
+  cms: "/cms",
   douyu: "/",
   huya: "/huya",
   douyin: "/douyin",
@@ -19,6 +21,7 @@ const TAB_PATH: Record<TabId, string> = {
 };
 
 function activeTabFromPath(pathname: string, search: string): TabId {
+  if (pathname.startsWith("/cms")) return "cms";
   if (pathname.startsWith("/subscribe") || pathname.startsWith("/custom")) return "subscribe";
   // 播放页本身不属于任何平台：按 URL 里的 room 平台高亮对应的 tab
   if (pathname.startsWith("/player")) {
@@ -76,7 +79,13 @@ export function PlatformTabs() {
               key={tab}
               id={tab}
               className={cn(styles.tab, styles.noDrag)}
-              aria-label={tab === "subscribe" ? "订阅分区" : `${PLATFORM_LABEL[tab]}直播`}
+              aria-label={
+                tab === "subscribe"
+                  ? "订阅分区"
+                  : tab === "cms"
+                    ? "CMS 点播"
+                    : `${PLATFORM_LABEL[tab]}直播`
+              }
             >
               {tab === "subscribe" ? (
                 <>
@@ -86,6 +95,15 @@ export function PlatformTabs() {
                     className={styles.tabIcon}
                   />
                   <span className="visually-hidden">订阅分区</span>
+                </>
+              ) : tab === "cms" ? (
+                <>
+                  <Clapperboard
+                    size={14}
+                    strokeWidth={2.2}
+                    className={styles.tabIcon}
+                  />
+                  <span className="visually-hidden">CMS 点播</span>
                 </>
               ) : (
                 PLATFORM_LABEL[tab]

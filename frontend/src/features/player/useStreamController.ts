@@ -237,10 +237,23 @@ export function useStreamController(
   const relayReady = !relayKey || relay?.key === relayKey;
   const relayURL = relay?.key === relayKey ? (relay?.url ?? null) : null;
 
+  const lastSourceRef = useRef<PlayerSource | null>(null);
   const playerSource: PlayerSource | null = useMemo(() => {
-    if (!info?.isLive || !relayReady) return null;
-    if (relayURL) return { url: relayURL, format: "flv", nonce: streamRevision };
-    if (variant) return { url: variant.url, format: variant.format, nonce: streamRevision };
+    if (!info?.isLive) return null;
+
+    let next: PlayerSource | null = null;
+    if (relayReady) {
+      if (relayURL) next = { url: relayURL, format: "flv", nonce: streamRevision };
+      else if (variant) next = { url: variant.url, format: variant.format, nonce: streamRevision };
+    }
+    if (next) {
+      lastSourceRef.current = next;
+      return next;
+    }
+
+    // 换房间/换线路时新中继还没就绪：先沿用上一个可播源，旧画面继续播到
+    // 新地址到位再整体切换，避免中间出现黑屏或"无声等待"。
+    if (!relayReady) return lastSourceRef.current;
     return null;
   }, [info?.isLive, relayReady, relayURL, streamRevision, variant]);
 

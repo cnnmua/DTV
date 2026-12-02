@@ -65,6 +65,30 @@ func (h *DanmakuHub) Acquire(platform LivePlatform, roomID string, stop func()) 
 	return token
 }
 
+// StopToken 只停止 token 对应的会话。
+//
+// token 由 Acquire 返回，是本次 start 的 generation 句柄。前端在 start 完成前
+// 不会发 stop；即便 IPC 并发导致旧 stop 迟到，也不会误杀已经接手的新会话。
+func (h *DanmakuHub) StopToken(token uint64) bool {
+	if token == 0 {
+		return false
+	}
+
+	h.mu.Lock()
+	current := h.active
+	if current == nil || current.token != token {
+		h.mu.Unlock()
+		return false
+	}
+	h.active = nil
+	h.mu.Unlock()
+
+	if current.stop != nil {
+		current.stop()
+	}
+	return true
+}
+
 // Stop 停止当前会话；指定 platform/roomID 时仅在完全匹配时才停止，避免切房间竞态误杀。
 func (h *DanmakuHub) Stop(platform LivePlatform, roomID string) {
 	trimmed := strings.TrimSpace(roomID)
@@ -134,7 +158,7 @@ func (c *DanmakuController) Start(
 	roomID string,
 	run func(ctx context.Context),
 	onStop func(),
-) {
+) uint64 {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	var once sync.Once
@@ -153,17 +177,23 @@ func (c *DanmakuController) Start(
 		})
 	}
 
-	c.hub.Acquire(c.platform, roomID, stop)
+	token := c.hub.Acquire(c.platform, roomID, stop)
 
 	go func() {
 		defer close(done)
 		run(ctx)
 	}()
+	return token
 }
 
 // Stop 停止当前平台（或指定房间）的弹幕会话。
 func (c *DanmakuController) Stop(roomID string) {
 	c.hub.Stop(c.platform, roomID)
+}
+
+// StopToken 只停止本次 start 返回的 generation 句柄；句柄不匹配时 no-op。
+func (c *DanmakuController) StopToken(token uint64) bool {
+	return c.hub.StopToken(token)
 }
 
 // StopAll 停止当前平台的活跃会话（应用退出时调用）。

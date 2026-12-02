@@ -23,6 +23,7 @@ import { usePlayerFullscreen } from "@/features/player/usePlayerFullscreen";
 import { useStreamController } from "@/features/player/useStreamController";
 import { cn } from "@/lib/cn";
 import { ensureGenericEmoticons } from "@/lib/emoticons";
+import { parsePlatform } from "@/lib/navigation";
 import { loadJSON, loadRaw, saveJSON, saveRaw, STORAGE_KEYS } from "@/lib/storage";
 import { useWindowMaximised } from "@/lib/window";
 import { useFollow } from "@/state/FollowProvider";
@@ -36,18 +37,6 @@ import styles from "./PlayerPage.module.css";
  */
 const COLORFUL_DANMU_PLATFORMS: readonly LivePlatform[] = ["douyu", "huya", "bilibili"];
 
-function parsePlatform(raw: string | null): LivePlatform {
-  switch (raw) {
-    case "huya":
-    case "douyin":
-    case "bilibili":
-    case "douyu":
-      return raw;
-    default:
-      return "douyu";
-  }
-}
-
 const SHORTCUTS: Array<[string, string]> = [
   ["Space / K", "播放 / 暂停"],
   ["F", "进入 / 退出全屏"],
@@ -56,11 +45,23 @@ const SHORTCUTS: Array<[string, string]> = [
   ["?", "打开 / 关闭本说明"],
 ];
 
-export function PlayerPage() {
+export interface PlayerPageProps {
+  /** 由常驻 PlayerStack 传入；直接作为路由组件使用时才回落到 URL 参数。 */
+  platform?: LivePlatform;
+  roomId?: string;
+  /** 当前是否真正处于播放页；false 时播放器在后台继续播放但不响应快捷键。 */
+  active?: boolean;
+}
+
+export function PlayerPage({
+  platform: platformProp,
+  roomId: roomIdProp,
+  active = true,
+}: PlayerPageProps) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const platform = parsePlatform(params.get("platform"));
-  const roomId = params.get("roomId") ?? "";
+  const platform = platformProp ?? parsePlatform(params.get("platform"));
+  const roomId = roomIdProp ?? params.get("roomId") ?? "";
 
   const stageRef = useRef<HTMLDivElement>(null);
   const playerHostRef = useRef<HTMLDivElement>(null);
@@ -134,7 +135,7 @@ export function PlayerPage() {
     onToggleFullscreen,
     onToggleWindowFullscreen,
     goBack,
-  } = usePlayerFullscreen(platform, stageRef, player);
+  } = usePlayerFullscreen(platform, stageRef, player, active);
 
   /* 弹幕订阅独立在 DanmakuFeed 中，切线路不重建连接，消息到来不重渲染 PlayerPage */
   const danmuFeed = useDanmakuFeed(

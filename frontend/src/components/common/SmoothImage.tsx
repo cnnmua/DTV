@@ -24,6 +24,11 @@ interface SmoothImageProps {
   eager?: boolean;
   /** 展示宽度（CSS px）；代理按 2x 出图并生成 srcSet */
   displayWidth?: number;
+  /**
+   * 跳过本地代理直接加载（CMS 站点图片域名不在代理白名单里，
+   * 直连是唯一可行方式；走代理只会多一次注定失败的请求）。
+   */
+  direct?: boolean;
 }
 
 /**
@@ -46,6 +51,7 @@ export function SmoothImage({
   priority = false,
   eager = false,
   displayWidth,
+  direct = false,
 }: SmoothImageProps) {
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -80,9 +86,9 @@ export function SmoothImage({
   }, [isRemote, proxyState]);
 
   const proxySrc = proxiedImageURL(src, displayWidth);
-  const canProxy = proxySrc !== directSrc;
+  const canProxy = !direct && proxySrc !== directSrc;
   const directFallback = fallbackSrc === directSrc;
-  const useDirect = directFallback || proxyState === "failed";
+  const useDirect = direct || directFallback || proxyState === "failed";
   const resolved = useDirect ? directSrc : proxySrc;
   const loaded = loadedSrc === resolved || loadedSrc === directSrc;
   const failed = failedSrc === directSrc;
@@ -105,7 +111,7 @@ export function SmoothImage({
   }
 
   // 远端图 + 代理还在启动：先占位，避免发出注定 403 的直连请求。
-  if (isRemote && proxyState === "pending" && !directFallback) {
+  if (isRemote && !direct && proxyState === "pending" && !directFallback) {
     return (
       <span
         className={`${styles.image} ${rounded ? styles.rounded : ""} ${className ?? ""}`}

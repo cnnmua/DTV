@@ -196,6 +196,8 @@ func main() {
 	app.RegisterService(application.NewService(services.NewLanSyncService()))
 	// 配置文件导入 / 导出：只负责系统文件对话框与磁盘读写。
 	app.RegisterService(application.NewService(services.NewDataTransferService()))
+	// CMS 点播：代理 MacCMS Provide 接口，和四个直播平台互不干扰。
+	app.RegisterService(application.NewService(services.NewCmsService()))
 
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "DTV",

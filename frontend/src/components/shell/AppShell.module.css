@@ -91,3 +91,38 @@
 .appBodyPlayerFlush {
   padding-bottom: 0;
 }
+
+/* ---------------------------------------------------------------- 常驻播放器 */
+
+.playerLayer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* 浏览平台预览 / 订阅页时把播放器移出视口，但保留实例与布局尺寸。
+   不能用 display:none / visibility:hidden：WebView2 会把媒体挂起，声音也会断。 */
+.playerLayerHidden {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  transform: translateX(-200vw);
+  pointer-events: none;
+}
+
+.playerFallback {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}

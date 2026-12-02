@@ -34,6 +34,7 @@ export function usePlayerFullscreen(
   platform: LivePlatform,
   stageRef: RefObject<HTMLDivElement | null>,
   player: UseXgPlayerResult,
+  active = true,
 ) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -145,6 +146,12 @@ export function usePlayerFullscreen(
     };
   }, [setCssFullscreen, setNativeFullscreen, syncFullscreenState]);
 
+  /* 退到平台预览页时播放器仍在后台播，但全屏状态必须交还给页面 */
+  useEffect(() => {
+    if (active) return;
+    void exitPlayerFullscreen();
+  }, [active, exitPlayerFullscreen]);
+
   const onToggleFullscreen = useCallback(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -173,6 +180,8 @@ export function usePlayerFullscreen(
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // 后台播放时快捷键不应被隐藏的播放器抢走
+      if (!active) return;
       const {
         isFullscreen: fullscreenActive,
         shortcutsOpen: shortcuts,
@@ -234,7 +243,7 @@ export function usePlayerFullscreen(
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [exitPlayerFullscreen, navigate]);
+  }, [active, exitPlayerFullscreen, navigate]);
 
   return {
     nativeFullscreen,

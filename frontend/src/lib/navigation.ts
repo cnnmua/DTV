@@ -3,6 +3,19 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { LivePlatform } from "@/api";
 import { loadJSON, STORAGE_KEYS } from "./storage";
 
+/** URL 里的平台参数 → 合法平台；未知值统一回落到斗鱼。 */
+export function parsePlatform(raw: string | null | undefined): LivePlatform {
+  switch (raw) {
+    case "huya":
+    case "douyin":
+    case "bilibili":
+    case "douyu":
+      return raw;
+    default:
+      return "douyu";
+  }
+}
+
 /** 直播间的 URL 形状与老项目保持一致（`/player?platform=&roomId=`）。 */
 export function playerPath(platform: LivePlatform, roomId: string): string {
   return `/player?platform=${encodeURIComponent(platform)}&roomId=${encodeURIComponent(roomId)}`;
@@ -66,8 +79,8 @@ export function applyStartupLanding(): void {
  * 拉流，看起来就像"退出 B 之后又自动进回了 A"。
  *
  * 用 replace 顶掉旧房间后：
- *   - 旧房间的 PlayerPage 在本次路由切换中正常卸载（播放器 destroy、
- *     弹幕退订、定时器清理都走既有卸载路径）；
+ *   - 常驻 PlayerPage 只换 props，在内部把直播流与弹幕订阅切到 B，
+ *     不会整页重建，也不会留下 A 的播放实例；
  *   - B 的上一页直接是进入 A 之前的那一页（平台列表 / 订阅页），
  *     退出 B 不会再回到 A。
  */

@@ -80,6 +80,9 @@ export function DanmuPanel({
   const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const rafRef = useRef(0);
+  const raf2Ref = useRef(0);
+  /** 上一次观察到的 scrollTop：用「是否向上滚动」区分用户操作和布局变化 */
+  const lastScrollTopRef = useRef(0);
   const seenLenRef = useRef(0);
   const [pending, setPending] = useState(0);
 
@@ -88,20 +91,33 @@ export function DanmuPanel({
     [messages],
   );
 
-  /* 贴底滚动放进 rAF：高频消息不再触发布局抖动 */
+  const scrollToBottom = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    lastScrollTopRef.current = el.scrollTop;
+  }, []);
+
+  /* 贴底滚动放进 rAF：高频消息不再触发布局抖动。
+     第二帧再贴一次，吃掉表情图片等异步布局带来的高度变化。 */
   useLayoutEffect(() => {
     if (!stickRef.current) return;
     if (rafRef.current) return;
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = 0;
-      const el = listRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
+      scrollToBottom();
+      if (raf2Ref.current) window.cancelAnimationFrame(raf2Ref.current);
+      raf2Ref.current = window.requestAnimationFrame(() => {
+        raf2Ref.current = 0;
+        if (stickRef.current) scrollToBottom();
+      });
     });
-  }, [messages]);
+  }, [messages, scrollToBottom]);
 
   useEffect(() => {
     return () => {
       if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+      if (raf2Ref.current) window.cancelAnimationFrame(raf2Ref.current);
     };
   }, []);
 
@@ -125,18 +141,26 @@ export function DanmuPanel({
   const onScroll = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
-    stickRef.current = atBottom;
-    if (atBottom) setPending(0);
+    const top = el.scrollTop;
+    const movedUp = top < lastScrollTopRef.current - 2;
+    lastScrollTopRef.current = top;
+    const atBottom = el.scrollHeight - top - el.clientHeight < 48;
+
+    // 只有「向上滚动且离开底部」才算用户主动查看历史。
+    // 程序贴底后高度回填造成的距离变化不该取消跟随。
+    if (atBottom) {
+      stickRef.current = true;
+      setPending(0);
+    } else if (movedUp) {
+      stickRef.current = false;
+    }
   }, []);
 
   const jumpToBottom = useCallback(() => {
-    const el = listRef.current;
-    if (!el) return;
     stickRef.current = true;
     setPending(0);
-    el.scrollTop = el.scrollHeight;
-  }, []);
+    scrollToBottom();
+  }, [scrollToBottom]);
 
   const startResize = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {

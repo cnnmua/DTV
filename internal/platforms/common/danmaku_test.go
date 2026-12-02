@@ -58,6 +58,44 @@ func TestDanmakuHubCrossPlatformPreemptionAndSafeStop(t *testing.T) {
 	}
 }
 
+func TestDanmakuHubStopTokenOnlyTargetsItsGeneration(t *testing.T) {
+	hub := NewDanmakuHub()
+	first := NewDanmakuController(PlatformDouyu, nil, hub)
+	second := NewDanmakuController(PlatformDouyu, nil, hub)
+
+	var firstStopped, secondStopped atomic.Bool
+	firstToken := first.Start("1001", func(ctx context.Context) {
+		<-ctx.Done()
+		firstStopped.Store(true)
+	}, nil)
+	secondToken := second.Start("2002", func(ctx context.Context) {
+		<-ctx.Done()
+		secondStopped.Store(true)
+	}, nil)
+
+	if firstToken == 0 || secondToken == 0 || firstToken == secondToken {
+		t.Fatalf("expected distinct non-zero generation tokens, got %d / %d", firstToken, secondToken)
+	}
+	if firstToken == secondToken || !firstStopped.Load() {
+		t.Fatal("starting a new session must stop the previous generation")
+	}
+
+	// 模拟迟到的旧 stop：必须 no-op，不能误杀新会话。
+	if first.StopToken(firstToken) {
+		t.Fatal("stale generation stop must report no-op")
+	}
+	if secondStopped.Load() || second.RunningRoom() != "2002" {
+		t.Fatal("stale stop must not stop current generation")
+	}
+
+	if !second.StopToken(secondToken) {
+		t.Fatal("matching generation stop must succeed")
+	}
+	if !secondStopped.Load() || second.RunningRoom() != "" {
+		t.Fatal("matching stop must stop current session")
+	}
+}
+
 func TestDanmakuControllerEmitAndID(t *testing.T) {
 	var events []DanmakuEvent
 	ctrl := NewDanmakuController(PlatformHuya, func(name string, payload any) {

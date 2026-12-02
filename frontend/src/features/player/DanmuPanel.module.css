@@ -107,8 +107,10 @@
   font-size: var(--text-sm);
   line-height: 1.5;
   word-break: break-word;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 34px;
+  /* 不要用 content-visibility:auto：离屏行先用估算高度，自动贴底后真实
+     高度回填会改变 scrollHeight，onScroll 会把它误判成"用户上滑"，
+     导致面板停止跟随新弹幕并一直提示"N 条新弹幕"。列表最多 200 行，
+     正常渲染的成本远低于这个副作用。 */
 }
 
 .item:hover {

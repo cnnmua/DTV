@@ -16,6 +16,7 @@ type ModalKind = "sync" | null;
 
 /** 当前路由对应的平台；订阅页没有平台上下文（返回 null）。 */
 function platformFromPath(pathname: string, search: string): LivePlatform | null {
+  if (pathname.startsWith("/cms")) return null;
   if (pathname.startsWith("/subscribe") || pathname.startsWith("/custom")) return null;
   // 播放页跟着房间的平台走（搜索框也按该平台工作）
   if (pathname.startsWith("/player")) {

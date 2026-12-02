@@ -4,6 +4,7 @@ package services
 import (
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 
 	"dtv/internal/platforms/bilibili"
@@ -115,17 +116,25 @@ func (s *BilibiliService) GetStreamURL(roomID string, quality string, line strin
 }
 
 // StartDanmaku 开始监听某房间弹幕（会先停掉上一个房间）。
-func (s *BilibiliService) StartDanmaku(roomID string) error {
-	if err := s.danmaku.Start(roomID); err != nil {
+//
+// 返回本次 start 的 generation 句柄；前端必须在 start resolve 之后才发 stop，
+// 并把句柄原样传回，避免旧 stop 误杀新会话。
+func (s *BilibiliService) StartDanmaku(roomID string) (string, error) {
+	token, err := s.danmaku.Start(roomID)
+	if err != nil {
 		log.Printf("[BilibiliService] 启动弹幕失败 room=%s: %v", roomID, err)
-		return err
+		return "", err
 	}
-	return nil
+	return strconv.FormatUint(token, 10), nil
 }
 
-// StopDanmaku 停止弹幕监听。
-func (s *BilibiliService) StopDanmaku(roomID string) error {
-	s.danmaku.Stop(roomID)
+// StopDanmaku 只停止 handle 对应的那次 start；句柄无效或不匹配都 no-op。
+func (s *BilibiliService) StopDanmaku(handle string) error {
+	token, err := strconv.ParseUint(strings.TrimSpace(handle), 10, 64)
+	if err != nil || token == 0 {
+		return nil
+	}
+	s.danmaku.StopToken(token)
 	return nil
 }
 
