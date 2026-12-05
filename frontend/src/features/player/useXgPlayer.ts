@@ -30,6 +30,12 @@ export interface UseXgPlayerResult {
   /** 每次真实的 error 事件 +1（用于"只自动换一条线"之类的逻辑） */
   errorNonce: number;
   volume: number;
+  /** 当前播放时间（秒）；直播流可能始终为 0。 */
+  currentTime: number;
+  /** 视频总时长（秒）；无法获取（直播/未加载）时为 0。 */
+  duration: number;
+  /** 跳转到指定秒数（仅点播有效）。 */
+  seek: (time: number) => void;
   togglePlay: () => void;
   toggleMute: () => void;
   setVolume: (v: number) => void;
@@ -101,6 +107,8 @@ export function useXgPlayer(
   const [error, setError] = useState<string | null>(null);
   const [errorNonce, setErrorNonce] = useState(0);
   const [volume, setVolumeState] = useState(readVolume);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const lastVolumeRef = useRef(volume > 0 ? volume : DEFAULT_VOLUME);
   const [pipSupported, setPipSupported] = useState(false);
   const [pipActive, setPipActive] = useState(false);
@@ -140,8 +148,11 @@ export function useXgPlayer(
     let resizeObserver: ResizeObserver | null = null;
     let detachPip: (() => void) | null = null;
     let detachVideoBox: (() => void) | null = null;
+    let detachProgress: (() => void) | null = null;
     setState("loading");
     setError(null);
+    setCurrentTime(0);
+    setDuration(0);
 
     void (async () => {
       let plugin: unknown = null;
@@ -242,6 +253,27 @@ export function useXgPlayer(
           media.removeEventListener("resize", onLoaded);
           media.removeEventListener("playing", onLoaded);
         };
+
+        // 自定义控制条（controls: false）没有 xgplayer 内置进度条，
+        // 监听底层 video 的时间事件，把进度暴露给 React UI。
+        const syncProgress = () => {
+          if (disposed) return;
+          setCurrentTime(Number.isFinite(media.currentTime) ? media.currentTime : 0);
+          setDuration(
+            Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0,
+          );
+        };
+        media.addEventListener("timeupdate", syncProgress);
+        media.addEventListener("durationchange", syncProgress);
+        media.addEventListener("loadedmetadata", syncProgress);
+        media.addEventListener("seeked", syncProgress);
+        syncProgress();
+        detachProgress = () => {
+          media.removeEventListener("timeupdate", syncProgress);
+          media.removeEventListener("durationchange", syncProgress);
+          media.removeEventListener("loadedmetadata", syncProgress);
+          media.removeEventListener("seeked", syncProgress);
+        };
       }
 
       if (typeof ResizeObserver !== "undefined") {
@@ -282,6 +314,8 @@ export function useXgPlayer(
       detachPip = null;
       detachVideoBox?.();
       detachVideoBox = null;
+      detachProgress?.();
+      detachProgress = null;
       setPipActive(false);
       setPipSupported(false);
 
@@ -335,6 +369,20 @@ export function useXgPlayer(
     else player.pause();
   }, []);
 
+  /** 直接改底层 video 的 currentTime，hls.js / 原生 mp4 都支持点播拖动。 */
+  const seek = useCallback((time: number) => {
+    const media = playerRef.current?.media as HTMLVideoElement | null;
+    if (!media || !Number.isFinite(time)) return;
+    const max = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : time;
+    const target = Math.min(Math.max(0, time), max);
+    try {
+      media.currentTime = target;
+      setCurrentTime(target);
+    } catch {
+      /* 元数据未就绪时忽略 */
+    }
+  }, []);
+
   const setVolume = useCallback(
     (next: number) => {
       applyVolume(next);
@@ -366,6 +414,9 @@ export function useXgPlayer(
       error,
       errorNonce,
       volume,
+      currentTime,
+      duration,
+      seek,
       togglePlay,
       toggleMute,
       setVolume,
@@ -378,6 +429,9 @@ export function useXgPlayer(
       error,
       errorNonce,
       volume,
+      currentTime,
+      duration,
+      seek,
       togglePlay,
       toggleMute,
       setVolume,

@@ -182,6 +182,32 @@ export interface CmsConfig {
   baseURL: string;
 }
 
+/** CMS 多站点视图（对应 Go 侧 services.CmsConfigView） */
+export interface CmsSiteView {
+  key: string;
+  name: string;
+  api: string;
+  detail?: string;
+  /** 仅对显式声明的自签名站点跳过 TLS 证书校验 */
+  insecure?: boolean;
+  disabled?: boolean;
+}
+
+export interface CmsCustomCategory {
+  name?: string;
+  type: string;
+  query: string;
+}
+
+export interface CmsConfigView {
+  baseURL: string;
+  siteKey: string;
+  siteName: string;
+  sites: CmsSiteView[];
+  cacheTime: number;
+  customCategories: CmsCustomCategory[];
+}
+
 /** CMS 分区（type_pid=0 为一级，其余为子分区） */
 export interface CmsCategory {
   id: string;
@@ -206,6 +232,9 @@ export interface CmsVod {
   score: string;
   playFrom: string;
   time: string;
+  /** 多站点搜索时标记来源站点 */
+  source?: string;
+  sourceName?: string;
 }
 
 /** CMS 一页列表 */

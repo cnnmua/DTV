@@ -635,7 +635,10 @@ func normalizeRemoteImageURL(raw string) (*url.URL, error) {
 	if u.User != nil || u.Hostname() == "" {
 		return nil, errors.New("invalid image host")
 	}
-	if !isAllowedImageHost(u.Hostname()) {
+	if isPrivateImageHost(strings.ToLower(u.Hostname())) {
+		return nil, errors.New("private image host is not allowed")
+	}
+	if !isAllowedImageHost(strings.ToLower(u.Hostname())) {
 		return nil, errors.New("image host is not allowed")
 	}
 
@@ -677,7 +680,83 @@ func isAllowedImageHost(host string) bool {
 			return true
 		}
 	}
+	return isCmsImageHost(host)
+}
+
+// CMS 站点可能用任意 CDN 提供海报。这里只临时信任「CMS 接口返回过的图片地址」
+// 的域名，且不信任内网/本地地址，避免把本机图片代理变成通用 SSRF 跳板。
+const (
+	cmsImageHostTTL = 24 * time.Hour
+	cmsImageHostMax = 128
+)
+
+var cmsImageHosts = struct {
+	sync.Mutex
+	hosts   map[string]time.Time
+	referer map[string]string
+	order   []string
+}{hosts: map[string]time.Time{}, referer: map[string]string{}}
+
+func isPrivateImageHost(host string) bool {
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+	}
 	return false
+}
+
+// trustCmsImageURL 记录 CMS 返回的海报域名（可选附带该站点的 Referer）。
+func trustCmsImageURL(raw, referer string) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" {
+		return
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if isPrivateImageHost(host) {
+		return
+	}
+	cmsImageHosts.Lock()
+	defer cmsImageHosts.Unlock()
+	cmsImageHosts.hosts[host] = time.Now()
+	if ref := strings.TrimSpace(referer); ref != "" {
+		cmsImageHosts.referer[host] = strings.TrimRight(ref, "/") + "/"
+	}
+	found := false
+	for _, item := range cmsImageHosts.order {
+		if item == host {
+			found = true
+			break
+		}
+	}
+	if !found {
+		cmsImageHosts.order = append(cmsImageHosts.order, host)
+	}
+	for len(cmsImageHosts.order) > cmsImageHostMax {
+		oldest := cmsImageHosts.order[0]
+		cmsImageHosts.order = cmsImageHosts.order[1:]
+		delete(cmsImageHosts.hosts, oldest)
+		delete(cmsImageHosts.referer, oldest)
+	}
+}
+
+func isCmsImageHost(host string) bool {
+	cmsImageHosts.Lock()
+	defer cmsImageHosts.Unlock()
+	at, ok := cmsImageHosts.hosts[host]
+	if !ok {
+		return false
+	}
+	if time.Since(at) > cmsImageHostTTL {
+		delete(cmsImageHosts.hosts, host)
+		delete(cmsImageHosts.referer, host)
+		for i, item := range cmsImageHosts.order {
+			if item == host {
+				cmsImageHosts.order = append(cmsImageHosts.order[:i], cmsImageHosts.order[i+1:]...)
+				break
+			}
+		}
+		return false
+	}
+	return true
 }
 
 func applyImageHeaders(req *http.Request, target *url.URL) {
@@ -696,6 +775,11 @@ func applyImageHeaders(req *http.Request, target *url.URL) {
 		isHostOrSubdomain(host, "byteimg.com"), isHostOrSubdomain(host, "bytedance.com"),
 		isHostOrSubdomain(host, "pstatp.com"), isHostOrSubdomain(host, "snssdk.com"):
 		referer = "https://live.douyin.com/"
+	}
+	if referer == "" {
+		cmsImageHosts.Lock()
+		referer = cmsImageHosts.referer[host]
+		cmsImageHosts.Unlock()
 	}
 
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")

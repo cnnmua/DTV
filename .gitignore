@@ -9,6 +9,7 @@ frontend/node_modules
 # 探针/临时工具二进制
 /dtvprobe.exe
 /cmd/*/*.exe
+/tvbridge-dev.exe
 # 本地构建的 MSI 安装包
 /dtv-amd64.msi
 build/linux/appimage/build
@@ -20,3 +21,12 @@ build/ios/xcode/overlay.json
 build/ios/xcode/gen/
 build/android/overlay.json
 build/android/gen/
+# Android TV shell (generated assets / binary binding / Gradle outputs)
+tv-web/node_modules
+tv-web/dist
+android-tv/.gradle
+android-tv/local.properties
+android-tv/build
+android-tv/app/build
+android-tv/app/src/main/assets/tv-web
+android-tv/app/libs/dtvbridge.aar

@@ -1,0 +1,21 @@
+{
+  "name": "dtv-tv-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "xgplayer": "^3.0.23",
+    "xgplayer-flv": "^3.0.23",
+    "xgplayer-hls.js": "^3.0.23"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

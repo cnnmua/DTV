@@ -3,6 +3,7 @@ import * as Cms from "../../bindings/dtv/internal/services/cmsservice";
 import type {
   CmsCategory,
   CmsConfig,
+  CmsConfigView,
   CmsVodDetail,
   CmsVodPage,
 } from "./types";
@@ -17,13 +18,35 @@ function toPromise<T>(p: Promise<T>): Promise<T> {
   });
 }
 
+function normalizePage(
+  result: Omit<CmsVodPage, "items"> & { items: CmsVodPage["items"] | null },
+): CmsVodPage {
+  return { ...result, items: result.items ?? [] };
+}
+
 export const cmsApi = {
   getConfig(): Promise<CmsConfig> {
     return toPromise(Cms.GetConfig());
   },
 
-  saveConfig(baseURL: string): Promise<void> {
-    return toPromise(Cms.SaveConfig(baseURL));
+  getConfigView(): Promise<CmsConfigView> {
+    return toPromise(Cms.GetConfigView()).then((cfg) => ({
+      ...cfg,
+      sites: cfg.sites ?? [],
+      customCategories: cfg.customCategories ?? [],
+    }));
+  },
+
+  saveConfig(baseURL: string, skipTLS = false): Promise<void> {
+    return toPromise(Cms.SaveConfigWithTLS(baseURL, skipTLS));
+  },
+
+  saveConfigJSON(raw: string): Promise<void> {
+    return toPromise(Cms.SaveConfigJSON(raw));
+  },
+
+  selectSite(key: string): Promise<void> {
+    return toPromise(Cms.SelectSite(key));
   },
 
   resetConfig(): Promise<void> {
@@ -41,20 +64,23 @@ export const cmsApi = {
     keyword: string,
   ): Promise<CmsVodPage> {
     return toPromise(Cms.ListVods(typeId, page, pageSize, keyword)).then(
-      (result) => ({
-        ...result,
-        items: result.items ?? [],
-      }),
+      normalizePage,
     );
   },
 
-  getDetail(vodId: string): Promise<CmsVodDetail> {
-    return toPromise(Cms.GetDetail(vodId)).then((result) => ({
-      ...result,
-      playSources: (result.playSources ?? []).map((source) => ({
-        ...source,
-        episodes: source.episodes ?? [],
-      })),
-    }));
+  searchAll(keyword: string, page: number, pageSize: number): Promise<CmsVodPage> {
+    return toPromise(Cms.SearchAll(keyword, page, pageSize)).then(normalizePage);
+  },
+
+  getDetail(vodId: string, source?: string, title?: string): Promise<CmsVodDetail> {
+    return toPromise(Cms.GetDetailWithSource(vodId, source ?? "", title ?? "")).then(
+      (result) => ({
+        ...result,
+        playSources: (result.playSources ?? []).map((source) => ({
+          ...source,
+          episodes: source.episodes ?? [],
+        })),
+      }),
+    );
   },
 };

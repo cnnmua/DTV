@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cmsApi } from "@/api/cms";
 import type {
   CmsCategory,
-  CmsConfig,
+  CmsConfigView,
   CmsVod,
   CmsVodDetail,
 } from "@/api/types";
@@ -41,12 +41,32 @@ function buildGroups(categories: CmsCategory[]): CategoryGroupView[] {
  * 布局沿用直播首页：分区栏 + 卡片墙 + 无限滚动；数据来自 Go 侧代理的
  * MacCMS Provide 接口，和用户是否登录直播平台无关。
  */
+const DEFAULT_JSON_CONFIG = `{
+  "cache_time": 7200,
+  "activeSite": "",
+  "api_site": {
+    "my-site": {
+      "name": "我的资源站",
+      "api": "https://example.com/api.php/provide/vod/",
+      "detail": "https://example.com",
+      "insecure": false
+    }
+  },
+  "custom_category": [
+    { "type": "movie", "query": "华语", "name": "华语电影" }
+  ]
+}`;
+
 export function CmsScreen() {
-  const [config, setConfig] = useState<CmsConfig | null>(null);
+  const [config, setConfig] = useState<CmsConfigView | null>(null);
   const [configDraft, setConfigDraft] = useState("");
+  const [configMode, setConfigMode] = useState<"url" | "json">("url");
+  const [skipTLS, setSkipTLS] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
   const [configSaving, setConfigSaving] = useState(false);
+  const [siteSwitching, setSiteSwitching] = useState(false);
+  const [sitesExpanded, setSitesExpanded] = useState(false);
 
   const [categories, setCategories] = useState<CmsCategory[]>([]);
   const [activeTypeId, setActiveTypeId] = useState("0");
@@ -73,7 +93,7 @@ export function CmsScreen() {
   useEffect(() => {
     let cancelled = false;
     cmsApi
-      .getConfig()
+      .getConfigView()
       .then((cfg) => {
         if (cancelled) return;
         setConfig(cfg);
@@ -87,23 +107,51 @@ export function CmsScreen() {
     };
   }, []);
 
+  const applyConfig = useCallback(async (cfg: CmsConfigView) => {
+    setConfig(cfg);
+    setConfigDraft(cfg.baseURL);
+    setSkipTLS(cfg.sites.find((site) => site.key === cfg.siteKey)?.insecure ?? false);
+    setSitesExpanded(false);
+    setActiveTypeId("0");
+    setKeyword("");
+    setSearchInput("");
+    setReloadKey((k) => k + 1);
+  }, []);
+
   const saveConfig = useCallback(async () => {
     setConfigSaving(true);
     setConfigError(null);
     try {
-      await cmsApi.saveConfig(configDraft.trim());
-      const cfg = await cmsApi.getConfig();
-      setConfig(cfg);
+      const raw = configDraft.trim();
+      if (configMode === "json") {
+        await cmsApi.saveConfigJSON(raw);
+      } else {
+        await cmsApi.saveConfig(raw, skipTLS);
+      }
+      await applyConfig(await cmsApi.getConfigView());
       setConfigOpen(false);
-      setActiveTypeId("0");
-      setKeyword("");
-      setReloadKey((k) => k + 1);
     } catch (err: unknown) {
       setConfigError(err instanceof Error ? err.message : String(err));
     } finally {
       setConfigSaving(false);
     }
-  }, [configDraft]);
+  }, [configDraft, configMode, skipTLS, applyConfig]);
+
+  const switchSite = useCallback(
+    async (key: string) => {
+      if (siteSwitching || key === config?.siteKey) return;
+      setSiteSwitching(true);
+      try {
+        await cmsApi.selectSite(key);
+        await applyConfig(await cmsApi.getConfigView());
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSiteSwitching(false);
+      }
+    },
+    [siteSwitching, config?.siteKey, applyConfig],
+  );
 
   /* ------------------------------------------------------------ 分区树 */
   useEffect(() => {
@@ -119,7 +167,7 @@ export function CmsScreen() {
     return () => {
       cancelled = true;
     };
-  }, [reloadKey, config?.baseURL]);
+  }, [reloadKey, config?.siteKey]);
 
   /* ------------------------------------------------------------ 列表数据 */
   const loadPage = useCallback(
@@ -131,12 +179,10 @@ export function CmsScreen() {
       else setLoading(true);
       setError(null);
       try {
-        const result = await cmsApi.listVods(
-          activeTypeId,
-          targetPage,
-          PAGE_SIZE,
-          keyword,
-        );
+        // 搜索走全源并行聚合；分类浏览仍使用当前站点。
+        const result = keyword
+          ? await cmsApi.searchAll(keyword, targetPage, PAGE_SIZE)
+          : await cmsApi.listVods(activeTypeId, targetPage, PAGE_SIZE, "");
         if (seq !== requestSeq.current) return;
         setItems((prev) =>
           append ? [...prev, ...result.items] : result.items,
@@ -182,7 +228,7 @@ export function CmsScreen() {
     setDetailError(null);
     setDetail(null);
     try {
-      const next = await cmsApi.getDetail(vod.id);
+      const next = await cmsApi.getDetail(vod.id, vod.source, vod.name);
       setDetail(next);
     } catch (err: unknown) {
       setDetailError(err instanceof Error ? err.message : String(err));
@@ -204,20 +250,34 @@ export function CmsScreen() {
 
   const groups = useMemo(() => buildGroups(categories), [categories]);
 
+  // 站点多时只展示前 3 个，但始终保留当前站点，避免切换后看不到自己选的源。
+  const visibleSites = useMemo(() => {
+    if (!config) return [];
+    if (sitesExpanded || config.sites.length <= 3) return config.sites;
+    const first = config.sites.slice(0, 3);
+    if (first.some((site) => site.key === config.siteKey)) return first;
+    const active = config.sites.find((site) => site.key === config.siteKey);
+    return active ? [...first, active] : first;
+  }, [config, sitesExpanded]);
+
   return (
     <div className={styles.root}>
       <div className={styles.header}>
         <div>
           <h1 className={styles.title}>CMS 点播</h1>
           <p className={styles.subtitle} title={config?.baseURL}>
-            {config?.baseURL ?? "正在读取站点配置…"}
+            {config
+              ? `${config.siteName || "当前站点"} · ${config.baseURL}`
+              : "正在读取站点配置…"}
           </p>
         </div>
         <button
           type="button"
           className={styles.settingsBtn}
           onClick={() => {
+            setConfigMode("url");
             setConfigDraft(config?.baseURL ?? "");
+            setSkipTLS(config?.sites.find((site) => site.key === config.siteKey)?.insecure ?? false);
             setConfigError(null);
             setConfigOpen(true);
           }}
@@ -227,6 +287,38 @@ export function CmsScreen() {
           站点设置
         </button>
       </div>
+
+      {config && config.sites.length > 1 && (
+        <div className={styles.siteBar}>
+          <span className={styles.categoryHeader}>站点</span>
+          {visibleSites.map((site) => (
+            <button
+              key={site.key}
+              type="button"
+              disabled={site.disabled || siteSwitching}
+              className={cn(
+                styles.categoryChip,
+                config.siteKey === site.key && styles.categoryChipActive,
+              )}
+              onClick={() => void switchSite(site.key)}
+              title={site.api}
+            >
+              {site.name}
+            </button>
+          ))}
+          {config.sites.length > 3 && (
+            <button
+              type="button"
+              className={styles.expandSitesBtn}
+              onClick={() => setSitesExpanded((expanded) => !expanded)}
+            >
+              {sitesExpanded
+                ? "收起"
+                : `展开 (+${config.sites.length - visibleSites.length})`}
+            </button>
+          )}
+        </div>
+      )}
 
       {groups.length > 0 && (
         <div className={styles.categoryBar}>
@@ -253,6 +345,19 @@ export function CmsScreen() {
                 </button>
               ))}
             </div>
+          ))}
+          {config?.customCategories.map((category) => (
+            <button
+              key={`${category.type}-${category.query}`}
+              type="button"
+              className={styles.categoryChip}
+              onClick={() => {
+                setSearchInput(category.query);
+                setKeyword(category.query);
+              }}
+            >
+              {category.name || category.query}
+            </button>
           ))}
           <button
             type="button"
@@ -319,7 +424,7 @@ export function CmsScreen() {
         <div className={styles.grid}>
           {items.map((vod) => (
             <button
-              key={vod.id}
+              key={`${vod.source ?? ""}-${vod.id}`}
               type="button"
               className={styles.card}
               onClick={() => void openDetail(vod)}
@@ -337,6 +442,9 @@ export function CmsScreen() {
                   {vod.name}
                 </span>
                 <span className={styles.cardMeta}>
+                  {vod.sourceName && config && config.sites.length > 1
+                    ? `${vod.sourceName} · `
+                    : ""}
                   {vod.typeName || "影片"}
                   {vod.year ? ` · ${vod.year}` : ""}
                 </span>
@@ -441,17 +549,68 @@ export function CmsScreen() {
               <X size={18} />
             </button>
             <h2>站点设置</h2>
-            <p className={styles.configHint}>
-              填写兼容 MacCMS v10 的 Provide 地址，例如：<br />
-              <code>https://example.com/api.php/provide/vod/</code>
-            </p>
-            <input
-              className={styles.configInput}
-              value={configDraft}
-              onChange={(event) => setConfigDraft(event.target.value)}
-              placeholder="https://…/api.php/provide/vod/"
-              aria-label="CMS 站点地址"
-            />
+            <div className={styles.configTabs}>
+              <button
+                type="button"
+                className={cn(styles.configTab, configMode === "url" && styles.configTabActive)}
+                onClick={() => {
+                  setConfigMode("url");
+                  setConfigDraft(config?.baseURL ?? "");
+                  setConfigError(null);
+                }}
+              >
+                单个站点
+              </button>
+              <button
+                type="button"
+                className={cn(styles.configTab, configMode === "json" && styles.configTabActive)}
+                onClick={() => {
+                  setConfigMode("json");
+                  setConfigDraft(DEFAULT_JSON_CONFIG);
+                  setConfigError(null);
+                }}
+              >
+                多站点 JSON
+              </button>
+            </div>
+            {configMode === "url" ? (
+              <>
+                <p className={styles.configHint}>
+                  填写兼容 MacCMS v10 的 Provide 地址，例如：<br />
+                  <code>https://example.com/api.php/provide/vod/</code>
+                </p>
+                <input
+                  className={styles.configInput}
+                  value={configDraft}
+                  onChange={(event) => setConfigDraft(event.target.value)}
+                  placeholder="https://…/api.php/provide/vod/"
+                  aria-label="CMS 站点地址"
+                />
+                <label className={styles.tlsOption}>
+                  <input
+                    type="checkbox"
+                    checked={skipTLS}
+                    onChange={(event) => setSkipTLS(event.target.checked)}
+                  />
+                  跳过 TLS 证书校验（仅用于自签名站点，有安全风险）
+                </label>
+              </>
+            ) : (
+              <>
+                <p className={styles.configHint}>
+                  支持 MoonTV/LunaTV 风格的 <code>api_site</code> 配置：多个站点并行搜索、
+                  去重，<code>cache_time</code> 控制缓存秒数。自签名站点可为该站点单独设置
+                  <code> "insecure": true</code> 跳过证书校验。DTV 不内置任何资源站列表。
+                </p>
+                <textarea
+                  className={styles.configTextarea}
+                  value={configDraft}
+                  onChange={(event) => setConfigDraft(event.target.value)}
+                  spellCheck={false}
+                  aria-label="CMS 多站点 JSON 配置"
+                />
+              </>
+            )}
             {configError && <p className={styles.configError}>{configError}</p>}
             <div className={styles.configActions}>
               <button

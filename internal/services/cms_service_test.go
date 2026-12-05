@@ -1,9 +1,11 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -128,5 +130,145 @@ func TestCmsServiceErrors(t *testing.T) {
 	s := &CmsService{client: common.NewHttpClient(), baseURL: server.URL}
 	if _, err := s.ListVods("0", 1, 20, ""); err == nil || !strings.Contains(err.Error(), "参数错误") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// 多站点配置归一化：重复 API 去重、停用站点识别、兼容旧 baseURL。
+func TestCmsMultiSiteConfigNormalization(t *testing.T) {
+	cfg, err := normalizeCmsConfig(cmsConfig{
+		CacheTime: 3600,
+		APISites: map[string]cmsSite{
+			"site-a": {Name: "A", API: "https://a.example/api.php/provide/vod/"},
+			"site-b": {Name: "B", API: "https://a.example/api.php/provide/vod/"},
+			"site-c": {Name: "C", API: "https://c.example/api.php/provide/vod/"},
+			"bad":    {Name: "bad", API: "ftp://bad.example"},
+		},
+		ActiveSite: "site-c",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.APISites) != 2 || cfg.ActiveSite != "site-c" {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+	if cfg.CacheTime != 3600 || cfg.BaseURL != "https://c.example/api.php/provide/vod" {
+		t.Fatalf("normalized = %+v", cfg)
+	}
+
+	legacy, err := normalizeCmsConfig(cmsConfig{BaseURL: "https://legacy.example/api.php/provide/vod/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legacy.APISites) != 1 || legacy.BaseURL != "https://legacy.example/api.php/provide/vod" {
+		t.Fatalf("legacy = %+v", legacy)
+	}
+}
+
+// 并行全源搜索：一个站点挂掉不影响其它站点，且按 source+id 去重。
+func TestCmsSearchAllAggregatesSites(t *testing.T) {
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": 1, "page": 1, "pagecount": 3, "total": 1,
+			"list": []map[string]any{{"vod_id": 7, "vod_name": "共同影片"}},
+		})
+	}))
+	defer good.Close()
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusInternalServerError)
+	}))
+	defer bad.Close()
+
+	s := &CmsService{
+		client: common.NewHttpClient(), cache: &cmsCache{},
+		cfg: cmsConfig{
+			CacheTime: 1, ActiveSite: "good",
+			APISites: map[string]cmsSite{
+				"good": {Name: "好站", API: good.URL},
+				"bad":  {Name: "坏站", API: bad.URL},
+			},
+		},
+		baseURL: good.URL,
+	}
+	result, err := s.SearchAll("测试", 1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Items[0].Source != "good" || result.Total != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+// 详情兜底：detail 返回空列表时按标题搜索补详情，并从简介提取 m3u8 线路。
+func TestCmsDetailFallbackAndM3U8(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("ac") == "detail" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 1, "list": []map[string]any{}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": 1,
+			"list": []map[string]any{{
+				"vod_id": 99, "vod_name": "兜底影片",
+				"vod_content": "<p>在线播放 https://cdn.example/v/99.m3u8</p>",
+			}},
+		})
+	}))
+	defer server.Close()
+
+	s := &CmsService{
+		client: common.NewHttpClient(), cache: &cmsCache{},
+		cfg: cmsConfig{
+			CacheTime: 1, ActiveSite: "default",
+			APISites: map[string]cmsSite{"default": {Name: "默认", API: server.URL}},
+		},
+		baseURL: server.URL,
+	}
+	detail, err := s.GetDetailWithSource("99", "", "兜底影片")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Vod.Name != "兜底影片" || detail.Content != "在线播放 https://cdn.example/v/99.m3u8" {
+		t.Fatalf("detail = %+v", detail)
+	}
+	if len(detail.PlaySources) != 1 || detail.PlaySources[0].Episodes[0].URL != "https://cdn.example/v/99.m3u8" {
+		t.Fatalf("sources = %+v", detail.PlaySources)
+	}
+}
+
+// CMS 海报域名在接口返回后被临时信任，且内网地址永远不允许。
+func TestCmsImageHostTrust(t *testing.T) {
+	trustCmsImageURL("https://poster.example.com/a.jpg", "https://site.example")
+	if !isCmsImageHost("poster.example.com") {
+		t.Fatal("CMS poster host should be trusted")
+	}
+	if !isPrivateImageHost("127.0.0.1") || !isPrivateImageHost("10.0.0.8") {
+		t.Fatal("private host should be rejected")
+	}
+	if _, err := normalizeRemoteImageURL("http://127.0.0.1/poster.jpg"); err == nil {
+		t.Fatal("private image URL should be rejected")
+	}
+}
+
+// 自签名站点只有显式 insecure=true 时才能访问，默认仍严格校验。
+func TestCmsInsecureSiteTLS(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": 1, "page": 1, "pagecount": 1, "total": 1,
+			"list": []map[string]any{{"vod_id": 1, "vod_name": "自签名站点影片"}},
+		})
+	}))
+	defer server.Close()
+
+	site := CmsSiteView{Key: "self-signed", Name: "自签名", API: server.URL}
+	s := &CmsService{client: common.NewHttpClient(), cache: &cmsCache{}}
+
+	if _, err := s.fetch(context.Background(), site, url.Values{"ac": {"list"}}); err == nil {
+		t.Fatal("self-signed site should fail with default TLS verification")
+	}
+	site.Insecure = true
+	out, err := s.fetch(context.Background(), site, url.Values{"ac": {"list"}})
+	if err != nil || len(out.List) != 1 {
+		t.Fatalf("insecure fetch: out=%+v err=%v", out, err)
 	}
 }

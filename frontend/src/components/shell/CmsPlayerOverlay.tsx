@@ -14,6 +14,17 @@ function detectFormat(url: string): PlayerSource["format"] {
   return "mp4";
 }
 
+/** 控制条上的 mm:ss / h:mm:ss 时间显示。 */
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${pad(minutes)}:${pad(secs)}`;
+}
+
 /**
  * CMS 点播播放器覆盖层。
  *
@@ -86,6 +97,23 @@ export function CmsPlayerOverlay() {
           </div>
         )}
       </div>
+
+      {player.duration > 0 && (
+        <div className={styles.progressBar}>
+          <span className={styles.timeLabel}>{formatTime(player.currentTime)}</span>
+          <input
+            type="range"
+            className={styles.progressRange}
+            min={0}
+            max={player.duration}
+            step={0.1}
+            value={Math.min(player.currentTime, player.duration)}
+            onChange={(event) => player.seek(Number(event.target.value))}
+            aria-label="播放进度"
+          />
+          <span className={styles.timeLabel}>{formatTime(player.duration)}</span>
+        </div>
+      )}
 
       <div className={styles.controls}>
         <button type="button" className={styles.playBtn} onClick={player.togglePlay}>
